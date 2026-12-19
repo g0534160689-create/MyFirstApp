@@ -26,6 +26,7 @@ internal sealed class MainForm : Form
     private readonly Dictionary<string, CoreWebView2Environment> _webViewEnvironments = new(StringComparer.OrdinalIgnoreCase);
     private string? _initializedServiceProfile;
     private bool _browserInitialized;
+    private Task? _kitveiDaatSessionResetTask;
     private readonly string? _backgroundImagePath = ResolveBackgroundImagePath();
     private BufferedPanel? _heroPanel;
     private PictureBox? _daatLogoBox;
@@ -910,6 +911,12 @@ internal sealed class MainForm : Form
 
     private async Task OpenOfficialServiceAsync(string startUrl, string serviceName)
     {
+        if (_kitveiDaatSessionResetTask is not null)
+        {
+            await _kitveiDaatSessionResetTask;
+            _kitveiDaatSessionResetTask = null;
+        }
+
         var profileKey = serviceName.Contains("כתבי דעת", StringComparison.OrdinalIgnoreCase)
             ? "KitveiDaat"
             : serviceName.Contains("HopOn", StringComparison.OrdinalIgnoreCase) ? "HopOn" : "RavKavOnline";
@@ -1854,12 +1861,46 @@ internal sealed class MainForm : Form
 
     private void ShowHome()
     {
+        if (_activeServiceProfile == "KitveiDaat" && _browserInitialized &&
+            _browser.CoreWebView2 is not null)
+        {
+            // Clear only the dedicated Kitvei Daat profile when leaving the service.
+            // This avoids carrying a Nedarim Plus login into the next visit without
+            // clearing other kiosk services or running a full browser-data purge.
+            _kitveiDaatSessionResetTask = ResetKitveiDaatSessionAsync(_browser.CoreWebView2);
+        }
+
         _browser.Visible = false;
         _home.Visible = true;
         _back.Visible = false;
         _previous.Visible = false;
         _previous.Enabled = false;
         _status.Text = "מוכן לטעינה";
+    }
+
+    private static async Task ResetKitveiDaatSessionAsync(CoreWebView2 core)
+    {
+        try
+        {
+            try
+            {
+                await core.ExecuteScriptAsync(
+                    "try { localStorage.clear(); sessionStorage.clear(); } catch (_) {}");
+            }
+            catch
+            {
+                // The page may already be navigating away; cookie removal remains authoritative.
+            }
+
+            core.CookieManager.DeleteAllCookies();
+            core.Navigate("about:blank");
+            AppDiagnostics.Write("Kitvei Daat session reset",
+                details: "Cookies and page storage cleared when returning to portal.");
+        }
+        catch (Exception ex)
+        {
+            AppDiagnostics.Write("Kitvei Daat session reset", ex);
+        }
     }
 
     private static bool IsRavKavReaderProtocol(Uri uri) =>
