@@ -154,7 +154,7 @@ internal sealed class MainForm : Form
 
     private static readonly PortalLink[] PortalLinks =
     [
-        new("transcription-charge", "הטענה למערכת התמלול כתבי דעת", "הטענת סריקות במערכת התמלול כתבי דעת", "https://www.matara.pro/nedarimplus/online/?mosad=7001004", "services", "כתבי דעת"),
+        new("transcription-charge", "הטענת כתבי דעת", "בחירת כמות יחידות תמלול ומעבר לתשלום", "https://kitvei-daat.local/kitvei-daat-payment.html", "services", "כתבי דעת"),
         new("nedarim-personal", "נדרים פלוס – אזור אישי", "כניסה לאזור האישי של נדרים פלוס", "https://donors.matara.pro/login", "services", "אזור אישי"),
         new("torah-dileyh", "תורה דיליה", "סיכומי סוגיות וכתיבת חבורות", "https://www.matara.pro/nedarimplus/online/?mosad=7005288", "tests", "נפוץ"),
         new("print-charge", "הטענת הדפסות", "טעינת יתרת צילום והדפסה מהירה", "https://www.matara.pro/nedarimplus/Forms/4488.html?MasofId=&ClientId=&Zeout=&Version=1", "services", "שירות"),
@@ -910,7 +910,9 @@ internal sealed class MainForm : Form
 
     private async Task OpenOfficialServiceAsync(string startUrl, string serviceName)
     {
-        var profileKey = serviceName.Contains("HopOn", StringComparison.OrdinalIgnoreCase) ? "HopOn" : "RavKavOnline";
+        var profileKey = serviceName.Contains("כתבי דעת", StringComparison.OrdinalIgnoreCase)
+            ? "KitveiDaat"
+            : serviceName.Contains("HopOn", StringComparison.OrdinalIgnoreCase) ? "HopOn" : "RavKavOnline";
         if (_browserInitialized && !string.Equals(_initializedServiceProfile, profileKey, StringComparison.OrdinalIgnoreCase))
         {
             // Give each official service its own WebView2 instance and persistent browser profile.
@@ -953,6 +955,17 @@ internal sealed class MainForm : Form
 
                 await _browser.EnsureCoreWebView2Async(environment);
                 var core = _browser.CoreWebView2;
+                if (profileKey == "KitveiDaat")
+                {
+                    var paymentPageFolder = Path.Combine(AppContext.BaseDirectory, "Assets");
+                    var paymentPagePath = Path.Combine(paymentPageFolder, "kitvei-daat-payment.html");
+                    if (!File.Exists(paymentPagePath))
+                        throw new FileNotFoundException("דף הטענת כתבי דעת לא נמצא בקובצי התוכנה.", paymentPagePath);
+                    core.SetVirtualHostNameToFolderMapping(
+                        "kitvei-daat.local",
+                        paymentPageFolder,
+                        CoreWebView2HostResourceAccessKind.DenyCors);
+                }
                 core.Settings.AreDefaultContextMenusEnabled = false;
                 core.Settings.AreDefaultScriptDialogsEnabled = true;
                 // Prevent the embedded browser from offering to remember payment-card
@@ -1007,7 +1020,7 @@ internal sealed class MainForm : Form
                 {
                     await core.AddScriptToExecuteOnDocumentCreatedAsync(BuildRouteGuardScript(_settings.StartUrl));
                 }
-                else
+                else if (profileKey == "RavKavOnline")
                 {
                     var noCardSaveScript = BuildRavKavNoCardSaveScript();
                     await core.AddScriptToExecuteOnDocumentCreatedAsync(noCardSaveScript);
@@ -1128,6 +1141,9 @@ internal sealed class MainForm : Form
         // identity checks and 3-D Secure may use separate HTTPS hosts. Keep the
         // browser inside secure HTTPS and never permit insecure or credentialed URLs.
         if (!IsSecureWebNavigationUri(uri)) return false;
+        if (_activeServiceProfile is "RavKavOnline" or "KitveiDaat")
+            return true;
+
         var adminDecision = AdminPolicyStore.RouteDecision(uri);
         return !adminDecision.HasValue || adminDecision.Value;
     }
@@ -1139,7 +1155,7 @@ internal sealed class MainForm : Form
         // The Rav-Kav flow is multi-domain and multi-stage. The built-in blacklist
         // must never interrupt card identification, contract selection, payment,
         // 3-D Secure, reader communication or the final write/confirmation page.
-        if (_activeServiceProfile == "RavKavOnline")
+        if (_activeServiceProfile is "RavKavOnline" or "KitveiDaat")
             return false;
 
         // External HTTPS hosts are part of the active checkout/authentication flow.
