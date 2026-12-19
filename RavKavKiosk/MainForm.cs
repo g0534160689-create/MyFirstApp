@@ -26,7 +26,7 @@ internal sealed class MainForm : Form
     private readonly Dictionary<string, CoreWebView2Environment> _webViewEnvironments = new(StringComparer.OrdinalIgnoreCase);
     private string? _initializedServiceProfile;
     private bool _browserInitialized;
-    private Task? _kitveiDaatSessionResetTask;
+    private Task? _serviceSessionResetTask;
     private readonly string? _backgroundImagePath = ResolveBackgroundImagePath();
     private BufferedPanel? _heroPanel;
     private PictureBox? _daatLogoBox;
@@ -911,10 +911,10 @@ internal sealed class MainForm : Form
 
     private async Task OpenOfficialServiceAsync(string startUrl, string serviceName)
     {
-        if (_kitveiDaatSessionResetTask is not null)
+        if (_serviceSessionResetTask is not null)
         {
-            await _kitveiDaatSessionResetTask;
-            _kitveiDaatSessionResetTask = null;
+            await _serviceSessionResetTask;
+            _serviceSessionResetTask = null;
         }
 
         var profileKey = serviceName.Contains("כתבי דעת", StringComparison.OrdinalIgnoreCase)
@@ -1861,13 +1861,12 @@ internal sealed class MainForm : Form
 
     private void ShowHome()
     {
-        if (_activeServiceProfile == "KitveiDaat" && _browserInitialized &&
-            _browser.CoreWebView2 is not null)
+        if (_browserInitialized && _browser.CoreWebView2 is not null)
         {
-            // Clear only the dedicated Kitvei Daat profile when leaving the service.
-            // This avoids carrying a Nedarim Plus login into the next visit without
-            // clearing other kiosk services or running a full browser-data purge.
-            _kitveiDaatSessionResetTask = ResetKitveiDaatSessionAsync(_browser.CoreWebView2);
+            // Reset the active service session whenever the user returns to the portal.
+            // Each service has an isolated WebView2 profile, so this clears only the
+            // service being left and does not affect other services.
+            _serviceSessionResetTask = ResetActiveServiceSessionAsync(_browser.CoreWebView2, _activeServiceProfile);
         }
 
         _browser.Visible = false;
@@ -1878,10 +1877,12 @@ internal sealed class MainForm : Form
         _status.Text = "מוכן לטעינה";
     }
 
-    private static async Task ResetKitveiDaatSessionAsync(CoreWebView2 core)
+    private static async Task ResetActiveServiceSessionAsync(CoreWebView2 core, string serviceProfile)
     {
         try
         {
+            // Clear page storage before navigating away, so the script still runs
+            // in the active origin. Cookies are then removed from this service profile.
             try
             {
                 await core.ExecuteScriptAsync(
@@ -1889,17 +1890,17 @@ internal sealed class MainForm : Form
             }
             catch
             {
-                // The page may already be navigating away; cookie removal remains authoritative.
+                // Cookie cleanup below still runs if the page has already navigated.
             }
 
             core.CookieManager.DeleteAllCookies();
             core.Navigate("about:blank");
-            AppDiagnostics.Write("Kitvei Daat session reset",
-                details: "Cookies and page storage cleared when returning to portal.");
+            AppDiagnostics.Write("Service session reset",
+                details: "Cookies and page storage cleared for profile " + serviceProfile + ".");
         }
         catch (Exception ex)
         {
-            AppDiagnostics.Write("Kitvei Daat session reset", ex);
+            AppDiagnostics.Write("Service session reset", ex);
         }
     }
 
