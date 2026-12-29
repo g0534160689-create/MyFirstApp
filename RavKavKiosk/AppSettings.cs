@@ -12,7 +12,6 @@ internal sealed class AppSettings
     public List<string> HopOnPaymentPaths { get; set; } = ["/pay"];
     public List<string> PortalAllowedHosts { get; set; } =
     [
-        "donors.matara.pro",
         "www.matara.pro",
         "matara.pro",
         "rishumon.net",
@@ -47,7 +46,7 @@ internal sealed class AppSettings
     // its normal internal flow; Rav-Kav Online permits only its connect entry route.
     public bool IsAllowedNavigationUri(Uri uri)
     {
-        if (!IsSecureHttpUri(uri)) return false;
+        if (!IsSecureHttpUri(uri) || NedarimSearchPolicy.IsPersonalUri(uri)) return false;
 
         var adminDecision = AdminPolicyStore.RouteDecision(uri);
         if (adminDecision.HasValue) return adminDecision.Value;
@@ -72,7 +71,7 @@ internal sealed class AppSettings
     // For HopOn, retain the existing blocked-route list and its nested/encoded checks.
     public bool IsBlockedNavigationUri(Uri uri)
     {
-        if (!IsSecureHttpUri(uri)) return true;
+        if (!IsSecureHttpUri(uri) || NedarimSearchPolicy.IsPersonalUri(uri)) return true;
         var adminDecision = AdminPolicyStore.RouteDecision(uri);
         if (adminDecision.HasValue) return !adminDecision.Value;
         if (AdminPolicyStore.IsHostAllowed(uri.Host)) return false;

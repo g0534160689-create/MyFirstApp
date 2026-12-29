@@ -1010,8 +1010,10 @@ internal sealed class AdminManagerForm : Form
             rules.Items.Add($"{(e.Allowed ? "מוצג" : !string.IsNullOrWhiteSpace(e.ReplacementImagePath) ? "מוסתר + תמונה" : e.ReplacementText.Length > 0 ? "מוסתר + חלופי" : "מוסתר")} | {e.Host} | {e.TagName} | {e.ElementLabel} | {e.Selector} | {FormatDateRange(e.ActiveFrom, e.ActiveUntil)}");
         foreach (var h in policy.AllowedHosts) rules.Items.Add($"דומיין מורשה | {h}");
         foreach (var h in policy.AllowedPopupHosts) rules.Items.Add($"חלון מאובטח מותר | {h}");
-        foreach (var h in new[] { "hopon.co.il", "ravkavonline.co.il", "donors.matara.pro", "www.matara.pro", "matara.pro", "rishumon.net", "tora.irom.co.il" })
+        foreach (var h in new[] { "hopon.co.il", "ravkavonline.co.il", "www.matara.pro", "matara.pro", "rishumon.net", "tora.irom.co.il" })
             rules.Items.Add($"דומיין מורשה מובנה | {h}");
+        rules.Items.Add("חסום תמיד | donors.matara.pro");
+        rules.Items.Add("חסום תמיד | reports.matara.pro");
         foreach (var path in AppSettings.Load().BlockedPaths)
             rules.Items.Add($"חסום כברירת מחדל | https://hopon.co.il{path}");
         for (var i = 0; i < scannedLinks.Count; i++)

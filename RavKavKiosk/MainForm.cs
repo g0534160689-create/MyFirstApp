@@ -156,7 +156,7 @@ internal sealed class MainForm : Form
     private static readonly PortalLink[] PortalLinks =
     [
         new("transcription-charge", "הטענת כתבי דעת", "בחירת כמות יחידות תמלול ומעבר לתשלום", "https://kitvei-daat.local/kitvei-daat-payment.html", "services", "כתבי דעת"),
-        new("nedarim-personal", "נדרים פלוס – אזור אישי", "כניסה לאזור האישי של נדרים פלוס", "https://donors.matara.pro/login", "services", "אזור אישי"),
+        new("nedarim-search", "נדרים פלוס – חיפוש מוסדות", "חיפוש לפי שם, עיר או מספר מוסד", NedarimSearchPolicy.StartUrl, "services", "חיפוש"),
         new("torah-dileyh", "תורה דיליה", "סיכומי סוגיות וכתיבת חבורות", "https://www.matara.pro/nedarimplus/online/?mosad=7005288", "tests", "נפוץ"),
         new("print-charge", "הטענת הדפסות", "טעינת יתרת צילום והדפסה מהירה", "https://www.matara.pro/nedarimplus/Forms/4488.html?MasofId=&ClientId=&Zeout=&Version=1", "services", "שירות"),
         new("dirshu", "מבחני דרשו", "ציונים, מועדי בחינות והרשמה", "https://matara.pro/nedarimplus/online/?mosad=7005954", "tests", "דרשו"),
@@ -653,7 +653,7 @@ internal sealed class MainForm : Form
 
         foreach (var link in PortalLinks)
         {
-            var featured = link.Id == "nedarim-personal";
+            var featured = link.Id == "nedarim-search";
             var categoryColor = featured ? Color.FromArgb(90, 205, 181) : link.Category switch
             {
                 "tests" => Color.FromArgb(230, 190, 119),
@@ -917,7 +917,9 @@ internal sealed class MainForm : Form
             _serviceSessionResetTask = null;
         }
 
-        var profileKey = serviceName.Contains("כתבי דעת", StringComparison.OrdinalIgnoreCase)
+        var profileKey = Uri.TryCreate(startUrl, UriKind.Absolute, out var serviceUri) && NedarimSearchPolicy.IsDirectoryUri(serviceUri)
+            ? "NedarimSearch"
+            : serviceName.Contains("כתבי דעת", StringComparison.OrdinalIgnoreCase)
             ? "KitveiDaat"
             : serviceName.Contains("HopOn", StringComparison.OrdinalIgnoreCase) ? "HopOn" : "RavKavOnline";
         if (_browserInitialized && !string.Equals(_initializedServiceProfile, profileKey, StringComparison.OrdinalIgnoreCase))
@@ -977,7 +979,7 @@ internal sealed class MainForm : Form
                 core.Settings.AreDefaultScriptDialogsEnabled = true;
                 // Prevent the embedded browser from offering to remember payment-card
                 // details or autofill card fields in the Rav-Kav Online checkout.
-                if (profileKey == "RavKavOnline")
+                if (profileKey is "RavKavOnline" or "NedarimSearch")
                 {
                     core.Settings.IsGeneralAutofillEnabled = false;
                     core.Settings.IsPasswordAutosaveEnabled = false;
@@ -1018,7 +1020,11 @@ internal sealed class MainForm : Form
                         pattern, CoreWebView2WebResourceContext.All,
                         CoreWebView2WebResourceRequestSourceKinds.All);
 
+                foreach (var pattern in NedarimSearchPolicy.PersonalFilters)
+                    core.AddWebResourceRequestedFilter(pattern, CoreWebView2WebResourceContext.All,
+                        CoreWebView2WebResourceRequestSourceKinds.All);
                 core.WebResourceRequested += OnWebResourceRequested;
+                await core.AddScriptToExecuteOnDocumentCreatedAsync(NedarimSearchPolicy.DirectoryScript);
 
                 // Rav-Kav Online owns its complete multi-step workflow and reader bridge.
                 // Do not inject kiosk route wrappers into this site: even a harmless
@@ -1142,13 +1148,13 @@ internal sealed class MainForm : Form
     private bool IsAllowedNavigationUri(Uri uri)
     {
         // Google Pay is denied before administrator overrides or checkout exceptions.
-        if (IsGooglePayUri(uri)) return false;
+        if (IsGooglePayUri(uri) || NedarimSearchPolicy.IsPersonalUri(uri)) return false;
 
         // During a user-initiated Rav-Kav/HopOn purchase flow, payment processors,
         // identity checks and 3-D Secure may use separate HTTPS hosts. Keep the
         // browser inside secure HTTPS and never permit insecure or credentialed URLs.
         if (!IsSecureWebNavigationUri(uri)) return false;
-        if (_activeServiceProfile is "RavKavOnline" or "KitveiDaat")
+        if (_activeServiceProfile is "RavKavOnline" or "KitveiDaat" or "NedarimSearch")
             return true;
 
         var adminDecision = AdminPolicyStore.RouteDecision(uri);
@@ -1157,12 +1163,12 @@ internal sealed class MainForm : Form
 
     private bool IsBlockedNavigationUri(Uri uri)
     {
-        if (IsGooglePayUri(uri) || !IsSecureWebNavigationUri(uri)) return true;
+        if (IsGooglePayUri(uri) || NedarimSearchPolicy.IsPersonalUri(uri) || !IsSecureWebNavigationUri(uri)) return true;
 
         // The Rav-Kav flow is multi-domain and multi-stage. The built-in blacklist
         // must never interrupt card identification, contract selection, payment,
         // 3-D Secure, reader communication or the final write/confirmation page.
-        if (_activeServiceProfile is "RavKavOnline" or "KitveiDaat")
+        if (_activeServiceProfile is "RavKavOnline" or "KitveiDaat" or "NedarimSearch")
             return false;
 
         // External HTTPS hosts are part of the active checkout/authentication flow.
@@ -1829,6 +1835,15 @@ internal sealed class MainForm : Form
         if (!Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var target))
             return;
 
+        if (NedarimSearchPolicy.IsPersonalUri(target))
+        {
+            e.Response = _browser.CoreWebView2.Environment.CreateWebResourceResponse(
+                new MemoryStream(Array.Empty<byte>()), 403, "Personal area blocked by kiosk policy",
+                "Content-Type: text/plain; charset=utf-8\r\nCache-Control: no-store");
+            _status.Text = "האזור האישי של נדרים פלוס חסום בעמדה זו.";
+            return;
+        }
+
         if (IsGooglePayUri(target))
         {
             e.Response = _browser.CoreWebView2.Environment.CreateWebResourceResponse(
@@ -1931,8 +1946,23 @@ internal sealed class MainForm : Form
         };
     }
 
+    private bool IsNedarimDirectoryActive() =>
+        _browser.Visible && Uri.TryCreate(_browser.CoreWebView2?.Source, UriKind.Absolute, out var current) &&
+        NedarimSearchPolicy.IsDirectoryUri(current);
+
     private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
     {
+        // From the public search screen, only the directory and a selected official
+        // institution page may open. Other services continue their normal checkout.
+        if (_activeServiceProfile == "NedarimSearch" && IsNedarimDirectoryActive() &&
+            (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var directoryTarget) ||
+            (!NedarimSearchPolicy.IsDirectoryUri(directoryTarget) && !NedarimSearchPolicy.IsInstitutionUri(directoryTarget))))
+        {
+            e.Cancel = true;
+            _status.Text = "רק חיפוש מוסדות ובחירת מוסד מותרים כאן.";
+            return;
+        }
+
         if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var external) && IsRavKavReaderProtocol(external))
         {
             // Let WebView2 raise LaunchingExternalUriScheme and show its native
@@ -1981,6 +2011,25 @@ internal sealed class MainForm : Form
 
     private async void OnNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
     {
+        if (NedarimSearchPolicy.IsPersonalUri(e.Uri))
+        {
+            e.Handled = true;
+            _status.Text = "האזור האישי של נדרים פלוס חסום בעמדה זו.";
+            return;
+        }
+        if (IsNedarimDirectoryActive())
+        {
+            e.Handled = true;
+            // The actual institution cards use window.open. Keep that selected
+            // official institution in this WebView rather than an external browser.
+            if (e.IsUserInitiated && Uri.TryCreate(e.Uri, UriKind.Absolute, out var institution) &&
+                NedarimSearchPolicy.IsInstitutionUri(institution))
+                _browser.CoreWebView2.Navigate(institution.AbsoluteUri);
+            else
+                _status.Text = "רק בחירת מוסד מתוצאות החיפוש מותרת כאן.";
+            return;
+        }
+
         if (IsGooglePayUri(e.Uri))
         {
             e.Handled = true;
@@ -2008,7 +2057,7 @@ internal sealed class MainForm : Form
         if (!isApprovedBootstrap &&
             (!Uri.TryCreate(e.Uri, UriKind.Absolute, out target) ||
              !target.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
-             IsGooglePayUri(target) ||
+             IsGooglePayUri(target) || NedarimSearchPolicy.IsDirectoryUri(target) ||
              !AdminPolicyStore.IsPopupHostAllowed(target.IdnHost)))
         {
             e.Handled = true;
@@ -2035,11 +2084,14 @@ internal sealed class MainForm : Form
                 popup.Core.AddWebResourceRequestedFilter(pattern,
                     CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
 
+            foreach (var pattern in NedarimSearchPolicy.PersonalFilters)
+                popup.Core.AddWebResourceRequestedFilter(pattern, CoreWebView2WebResourceContext.All,
+                    CoreWebView2WebResourceRequestSourceKinds.All);
             popup.Core.WebResourceRequested += (_, request) =>
             {
-                if (!IsGooglePayUri(request.Request.Uri)) return;
+                if (!IsGooglePayUri(request.Request.Uri) && !NedarimSearchPolicy.IsPersonalUri(request.Request.Uri)) return;
                 request.Response = popup.Core.Environment.CreateWebResourceResponse(
-                    new MemoryStream(Array.Empty<byte>()), 403, "Google Pay blocked by kiosk policy",
+                    new MemoryStream(Array.Empty<byte>()), 403, "Blocked by kiosk policy",
                     "Content-Type: text/plain; charset=utf-8\r\nCache-Control: no-store");
             };
             popup.Core.NavigationStarting += (_, navigation) =>
@@ -2049,7 +2101,7 @@ internal sealed class MainForm : Form
                     return;
                 if (!Uri.TryCreate(navigation.Uri, UriKind.Absolute, out next) ||
                     !next.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
-                    IsGooglePayUri(next) ||
+                    IsGooglePayUri(next) || NedarimSearchPolicy.IsPersonalUri(next) || NedarimSearchPolicy.IsDirectoryUri(next) ||
                     !AdminPolicyStore.IsPopupHostAllowed(next.IdnHost))
                 {
                     navigation.Cancel = true;
@@ -2058,10 +2110,10 @@ internal sealed class MainForm : Form
             };
             popup.Core.FrameNavigationStarting += (_, frame) =>
             {
-                if (IsGooglePayUri(frame.Uri))
+                if (IsGooglePayUri(frame.Uri) || NedarimSearchPolicy.IsPersonalUri(frame.Uri))
                 {
                     frame.Cancel = true;
-                    AppDiagnostics.Write("Google Pay popup frame blocked", details: SafeOriginForLog(frame.Uri));
+                    AppDiagnostics.Write("Kiosk popup frame blocked", details: SafeOriginForLog(frame.Uri));
                 }
             };
 
