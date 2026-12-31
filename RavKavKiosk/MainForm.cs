@@ -155,7 +155,6 @@ internal sealed class MainForm : Form
 
     private static readonly PortalLink[] PortalLinks =
     [
-        new("transcription-charge", "הטענת כתבי דעת", "בחירת כמות יחידות תמלול ומעבר לתשלום", "https://kitvei-daat.local/kitvei-daat-payment.html", "services", "כתבי דעת"),
         new("nedarim-search", "נדרים פלוס – חיפוש מוסדות", "חיפוש לפי שם, עיר או מספר מוסד", NedarimSearchPolicy.StartUrl, "services", "חיפוש"),
         new("torah-dileyh", "תורה דיליה", "סיכומי סוגיות וכתיבת חבורות", "https://www.matara.pro/nedarimplus/online/?mosad=7005288", "tests", "נפוץ"),
         new("print-charge", "הטענת הדפסות", "טעינת יתרת צילום והדפסה מהירה", "https://www.matara.pro/nedarimplus/Forms/4488.html?MasofId=&ClientId=&Zeout=&Version=1", "services", "שירות"),
@@ -919,8 +918,6 @@ internal sealed class MainForm : Form
 
         var profileKey = Uri.TryCreate(startUrl, UriKind.Absolute, out var serviceUri) && NedarimSearchPolicy.IsDirectoryUri(serviceUri)
             ? "NedarimSearch"
-            : serviceName.Contains("כתבי דעת", StringComparison.OrdinalIgnoreCase)
-            ? "KitveiDaat"
             : serviceName.Contains("HopOn", StringComparison.OrdinalIgnoreCase) ? "HopOn" : "RavKavOnline";
         if (_browserInitialized && !string.Equals(_initializedServiceProfile, profileKey, StringComparison.OrdinalIgnoreCase))
         {
@@ -964,17 +961,6 @@ internal sealed class MainForm : Form
 
                 await _browser.EnsureCoreWebView2Async(environment);
                 var core = _browser.CoreWebView2;
-                if (profileKey == "KitveiDaat")
-                {
-                    var paymentPageFolder = Path.Combine(AppContext.BaseDirectory, "Assets");
-                    var paymentPagePath = Path.Combine(paymentPageFolder, "kitvei-daat-payment.html");
-                    if (!File.Exists(paymentPagePath))
-                        throw new FileNotFoundException("דף הטענת כתבי דעת לא נמצא בקובצי התוכנה.", paymentPagePath);
-                    core.SetVirtualHostNameToFolderMapping(
-                        "kitvei-daat.local",
-                        paymentPageFolder,
-                        CoreWebView2HostResourceAccessKind.DenyCors);
-                }
                 core.Settings.AreDefaultContextMenusEnabled = false;
                 core.Settings.AreDefaultScriptDialogsEnabled = true;
                 // Prevent the embedded browser from offering to remember payment-card
