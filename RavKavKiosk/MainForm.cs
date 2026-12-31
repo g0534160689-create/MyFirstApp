@@ -1140,7 +1140,7 @@ internal sealed class MainForm : Form
         // identity checks and 3-D Secure may use separate HTTPS hosts. Keep the
         // browser inside secure HTTPS and never permit insecure or credentialed URLs.
         if (!IsSecureWebNavigationUri(uri)) return false;
-        if (_activeServiceProfile is "RavKavOnline" or "KitveiDaat" or "NedarimSearch")
+        if (_activeServiceProfile is "RavKavOnline" or "NedarimSearch")
             return true;
 
         var adminDecision = AdminPolicyStore.RouteDecision(uri);
@@ -1154,7 +1154,7 @@ internal sealed class MainForm : Form
         // The Rav-Kav flow is multi-domain and multi-stage. The built-in blacklist
         // must never interrupt card identification, contract selection, payment,
         // 3-D Secure, reader communication or the final write/confirmation page.
-        if (_activeServiceProfile is "RavKavOnline" or "KitveiDaat" or "NedarimSearch")
+        if (_activeServiceProfile is "RavKavOnline" or "NedarimSearch")
             return false;
 
         // External HTTPS hosts are part of the active checkout/authentication flow.
